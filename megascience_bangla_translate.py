@@ -163,12 +163,35 @@ if use_ct2:
 
     ct2_repo = model_name.split(":", 1)[1]
     model_dir = snapshot_download(ct2_repo)
-    compute_type = "int8_float16" if device == "cuda" else "int8"
     inter_threads = 4 if device == "cpu" else 1
-    translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
-                                        inter_threads=inter_threads)
     tokenizer = AutoTokenizer.from_pretrained("facebook/nllb-200-distilled-600M", src_lang="eng_Latn")
-    print(f"ctranslate2 {ctranslate2.__version__} ready ({compute_type})", flush=True)
+
+    def _warmup(t):
+        _tk = [tokenizer.convert_ids_to_tokens(tokenizer.encode("The sun shines brightly."))]
+        t.translate_batch(_tk, target_prefix=[["ben_Beng"]], max_decoding_length=8, beam_size=1)
+
+    compute_type = "int8_float16" if device == "cuda" else "int8"
+    try:
+        translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                            inter_threads=inter_threads)
+        _warmup(translator)
+        print(f"ctranslate2 {ctranslate2.__version__} ready ({device}, {compute_type})", flush=True)
+    except Exception as e:
+        print(f"{compute_type} failed ({str(e)[:150]}) — float16 দিয়ে চেষ্টা", flush=True)
+        try:
+            compute_type = "float16" if device == "cuda" else "float32"
+            translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                                inter_threads=inter_threads)
+            _warmup(translator)
+            print(f"ctranslate2 ready ({device}, {compute_type})", flush=True)
+        except Exception as e2:
+            print(f"GPU translation failed ({str(e2)[:150]}) — CPU int8-এ চলছে", flush=True)
+            device = "cpu"
+            batch_size = min(batch_size, 8)
+            compute_type = "int8"
+            translator = ctranslate2.Translator(model_dir, device="cpu", compute_type="int8", inter_threads=4)
+            _warmup(translator)
+            print("ctranslate2 ready (cpu, int8)", flush=True)
 else:
     from transformers import AutoModelForSeq2SeqLM
 

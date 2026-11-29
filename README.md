@@ -98,6 +98,10 @@ python translate.py --backend api --n 50000
 
 `opus-mt-en-to-bn` দ্রুত কিন্তু LaTeX-heavy text-এ ভেঙে যায় (শুধু সাধারণ prose-এর জন্য)। GPU-তে ctranslate2 CUDA লাইব্রেরি (cublas/cudnn) লাগে — notebook নিজেই install ও path সাজিয়ে নেয়।
 
+**Blackwell GPU (molab-এর RTX Pro 6000) নোট:** CTranslate2-এর int8 কিছু Blackwell (sm_120) কার্ডে `CUBLAS_STATUS_NOT_SUPPORTED` দিতে পারে — notebook এখন প্রথমে ছোট warmup টেস্ট চালিয়ে দেখে, fail করলে স্বয়ংক্রিয়ভাবে **float16**-এ, সেটাও fail করলে CPU int8-এ চলে যায়। কিছুই করতে হয় না।
+
+**molab লিমিট (যাচাইকৃত):** 12 ঘণ্টা session / 90 মিনিট idle শাটডাউন; বিরল ক্ষেত্রে GPU sandbox সময়ের আগে reclaim হওয়ার রিপোর্ট আছে (marimo issue #11058) — translate প্রতি batch-এ ফাইলে save করে, তবে session মরলে সেই ফাইলও যেতে পারে; তাই বড় run শুরুর আগে একবার ছোট টেস্টে যাচাই করা নিরাপদ।
+
 ## Hugging Face Hub-এ push
 
 **Notebook-এ:** শেষ section-এ username, dataset id আর HF token (write permission) দিয়ে **Push** button চাপলেই dataset Hub-এ upload হবে (default: private repo)।
