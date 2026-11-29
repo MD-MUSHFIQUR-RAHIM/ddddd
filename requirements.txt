@@ -1,0 +1,9 @@
+datasets>=3.0
+transformers>=4.40
+sentencepiece
+sacremoses
+accelerate
+huggingface_hub
+ctranslate2>=4.0
+openai
+torch
