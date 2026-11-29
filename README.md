@@ -91,6 +91,8 @@ python translate.py --backend api --n 50000
 1. molab-এ login করে notebook upload করুন (বা GitHub repo mirror করুন)
 2. notebook specs button → **GPU attach** করুন
 3. UI থেকে model/subject/source/সংখ্যা বেছে সব cell run করুন — default model **NLLB CT2 int8 (সবচেয়ে ফাস্ট)**
+
+**আগে smoke test:** `smoke_test.py` notebook-টা আলাদা — ২০০ example-এ speed + বাংলা quality মেপে দেয়, শেষে বলে দেয় মোট কত ঘণ্টা লাগবে (≥80 ex/s: এক দিনে শেষ; 40+: এক 12h session-এ; 20–40: ২–৩ দিন)।
 4. প্রথমবার `n=5000` দিয়ে smoke test করে log-এর `ex/s` মাপুন
 5. শেষে download button দিয়ে `megascience_bangla.jsonl` নামান
 
