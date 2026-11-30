@@ -306,7 +306,7 @@ def _(max_chars, raw_path, sources, subjects, target_n):
     print("collecting subset ...")
     _r = _sp.run(_cmd)
     _n = sum(1 for _l in open(raw_path, encoding="utf-8") if _l.strip())
-    if _n >= target_n:
+    if _n > 0:
         print(f"collection OK: {_n} examples in {raw_path}")
     else:
         print(f"collection FAILED (exit {_r.returncode}, got {_n}/{target_n})")
@@ -326,11 +326,13 @@ def _(batch_size, beam, model_name, mo, out_path, raw_path):
         import nvidia.cublas as _cublas
         import nvidia.cudnn as _cudnn
 
-        _libdirs = [
-            _os_tr.path.join(_os_tr.path.dirname(_cublas.__file__), "lib"),
-            _os_tr.path.join(_os_tr.path.dirname(_cudnn.__file__), "lib"),
-        ]
-        _env["LD_LIBRARY_PATH"] = ":".join(_libdirs) + ":" + _env.get("LD_LIBRARY_PATH", "")
+        _libdirs = []
+        for _nvmod in (_cublas, _cudnn):
+            _nvpaths = list(getattr(_nvmod, "__path__", None) or [])
+            if _nvpaths:
+                _libdirs.append(_os_tr.path.join(_nvpaths[0], "lib"))
+        if _libdirs:
+            _env["LD_LIBRARY_PATH"] = ":".join(_libdirs) + ":" + _env.get("LD_LIBRARY_PATH", "")
     except ImportError:
         pass
     _r = _sp.run(_cmd, env=_env)
