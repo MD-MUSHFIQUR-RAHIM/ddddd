@@ -381,15 +381,29 @@ def _(clean_button, mo, out_path):
     def _is_repetitive(_t):
         if not _t:
             return True
-        if _re_c.search(r"([\u0980-\u09FF]{2,})( \1){3,}", _t):
+        _w = _t.split()
+        if not any("\u0980" <= _ch <= "\u09FF" for _ch in _t):
             return True
-        _words = _re_c.findall(r"[\u0980-\u09FF]+", _t)
-        if len(_words) >= 8:
-            _counts = {}
-            for _w in _words:
-                _counts[_w] = _counts.get(_w, 0) + 1
-            if max(_counts.values()) / len(_words) > 0.2:
+        _run = 1
+        for _i in range(1, len(_w)):
+            _run = _run + 1 if _w[_i] == _w[_i - 1] else 1
+            if _run >= 4:
                 return True
+        if len(_w) >= 12:
+            for _n, _minc in ((2, 4), (3, 3), (4, 3), (5, 3)):
+                _seen = {}
+                for _j in range(len(_w) - _n + 1):
+                    _g = tuple(_w[_j:_j + _n])
+                    _seen[_g] = _seen.get(_g, 0) + 1
+                if max(_seen.values()) >= _minc:
+                    return True
+            _bn = [x for x in _w if any("\u0980" <= _ch <= "\u09FF" for _ch in x)]
+            if _bn:
+                _counts = {}
+                for x in _bn:
+                    _counts[x] = _counts.get(x, 0) + 1
+                if max(_counts.values()) / len(_bn) > 0.3:
+                    return True
         return False
 
     if not clean_button.value:
