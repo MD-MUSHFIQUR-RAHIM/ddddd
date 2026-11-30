@@ -233,6 +233,15 @@ def looks_broken(text):
     bangla = sum(1 for c in text if "\\u0980" <= c <= "\\u09FF")
     if bangla == 0:
         return True
+    if re.search(r"([\\u0980-\\u09FF]{2,})( \\1){3,}", text):
+        return True
+    words_bn = re.findall(r"[\\u0980-\\u09FF]+", text)
+    if len(words_bn) >= 8:
+        counts_bn = {}
+        for _wb in words_bn:
+            counts_bn[_wb] = counts_bn.get(_wb, 0) + 1
+        if max(counts_bn.values()) / len(words_bn) > 0.2:
+            return True
     prose = re.sub(r"\\\\[(\\\\[].*?\\\\[)\\\\]]", " ", text, flags=re.S)
     prose = re.sub(r"\\\\[a-zA-Z]+", " ", prose)
     if re.search(r"(\\\\\\s+){5,}", text):
@@ -253,6 +262,7 @@ def translate_texts(texts):
         results = translator.translate_batch(
             tokens, target_prefix=[["ben_Beng"]] * len(texts),
             max_batch_size=batch_size, beam_size=beam, max_decoding_length=max_new_tokens,
+            repetition_penalty=1.15, no_repeat_ngram_size=6,
         )
         outs = [tokenizer.decode(tokenizer.convert_tokens_to_ids(r.hypotheses[0]), skip_special_tokens=True)
                 for r in results]
@@ -260,7 +270,8 @@ def translate_texts(texts):
     max_len = 768 if is_nllb else 512
     inputs = tokenizer(texts, return_tensors="pt", padding=True, truncation=True, max_length=max_len)
     inputs = {k: v.to(device) for k, v in inputs.items()}
-    gen_kwargs = dict(max_new_tokens=max_new_tokens, num_beams=beam)
+    gen_kwargs = dict(max_new_tokens=max_new_tokens, num_beams=beam,
+                      repetition_penalty=1.15, no_repeat_ngram_size=6)
     if is_nllb:
         gen_kwargs["forced_bos_token_id"] = forced_bos
     with torch.no_grad():
@@ -348,6 +359,51 @@ def _(batch_size, beam, model_name, mo, out_path, raw_path):
         mo.md(f"**translation failed** (exit {_r.returncode}) — উপরে log দেখুন")
     else:
         mo.md("**translation শেষ ✅** — নিচে preview আর download দেখুন")
+    return
+
+
+@app.cell
+def _(mo):
+    clean_button = mo.ui.run_button(label="🧹 Broken row (word-repeat) বাদ দাও")
+    mo.vstack([
+        mo.md("### Quality cleanup — download/push-এর আগে একবার চালান"),
+        clean_button,
+    ])
+    return (clean_button,)
+
+
+@app.cell
+def _(clean_button, mo, out_path):
+    import json as _json_c
+    import os as _os_c
+    import re as _re_c
+
+    def _is_repetitive(_t):
+        if not _t:
+            return True
+        if _re_c.search(r"([\u0980-\u09FF]{2,})( \1){3,}", _t):
+            return True
+        _words = _re_c.findall(r"[\u0980-\u09FF]+", _t)
+        if len(_words) >= 8:
+            _counts = {}
+            for _w in _words:
+                _counts[_w] = _counts.get(_w, 0) + 1
+            if max(_counts.values()) / len(_words) > 0.2:
+                return True
+        return False
+
+    if not clean_button.value:
+        mo.md("button চাপলে output ফাইল থেকে ভাঙা (একই শব্দ বারবার) row বাদ যাবে — এরপর translate cell আবার চালালে ওগুলো নতুন করে translate হবে (repetition fix সহ)")
+    elif not _os_c.path.exists(out_path):
+        mo.md("output ফাইল এখনো নেই")
+    else:
+        _rows = [_json_c.loads(_l) for _l in open(out_path, encoding="utf-8") if _l.strip()]
+        _good = [_r for _r in _rows if not _is_repetitive(_r.get("answer_bn", ""))]
+        _removed = len(_rows) - len(_good)
+        with open(out_path, "w", encoding="utf-8") as _f:
+            for _r in _good:
+                _f.write(_json_c.dumps(_r, ensure_ascii=False) + "\n")
+        mo.md(f"**{_removed} broken row বাদ দেওয়া হলো** — বাকি {len(_good)} row ঠিক আছে। এখন translate cell আবার run করুন, তারপর download/push।")
     return
 
 

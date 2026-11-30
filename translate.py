@@ -205,6 +205,7 @@ def make_translator(args):
                 tokens, target_prefix=[["ben_Beng"]] * len(texts),
                 max_batch_size=args.batch_size, beam_size=args.beam,
                 max_decoding_length=args.max_new_tokens,
+                repetition_penalty=1.15, no_repeat_ngram_size=6,
             )
             return [tokenizer.decode(tokenizer.convert_tokens_to_ids(r.hypotheses[0]), skip_special_tokens=True)
                     for r in results]
@@ -227,7 +228,8 @@ def make_translator(args):
         inputs = {k: v.to(device) for k, v in inputs.items()}
         with torch.no_grad():
             generated = model.generate(**inputs, forced_bos_token_id=tokenizer.convert_tokens_to_ids("ben_Beng"),
-                                       max_new_tokens=args.max_new_tokens, num_beams=args.beam)
+                                       max_new_tokens=args.max_new_tokens, num_beams=args.beam,
+                                       repetition_penalty=1.15, no_repeat_ngram_size=6)
         return tokenizer.batch_decode(generated, skip_special_tokens=True)
 
     return translate_nllb
@@ -239,6 +241,15 @@ def looks_broken(text):
     bangla = sum(1 for c in text if "\u0980" <= c <= "\u09FF")
     if bangla == 0:
         return True
+    if re.search(r"([\u0980-\u09FF]{2,})( \1){3,}", text):
+        return True
+    words_bn = re.findall(r"[\u0980-\u09FF]+", text)
+    if len(words_bn) >= 8:
+        counts_bn = {}
+        for _wb in words_bn:
+            counts_bn[_wb] = counts_bn.get(_wb, 0) + 1
+        if max(counts_bn.values()) / len(words_bn) > 0.2:
+            return True
     prose = re.sub(r"\\[(\[].*?\\[)\]]", " ", text, flags=re.S)
     prose = re.sub(r"\\[a-zA-Z]+", " ", prose)
     if re.search(r"(\\\s+){5,}", text):

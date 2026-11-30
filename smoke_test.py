@@ -206,6 +206,15 @@ def looks_broken(text):
     bangla = sum(1 for c in text if "\\u0980" <= c <= "\\u09FF")
     if bangla == 0:
         return True
+    if re.search(r"([\\u0980-\\u09FF]{2,})( \\1){3,}", text):
+        return True
+    words_bn = re.findall(r"[\\u0980-\\u09FF]+", text)
+    if len(words_bn) >= 8:
+        counts_bn = {}
+        for _wb in words_bn:
+            counts_bn[_wb] = counts_bn.get(_wb, 0) + 1
+        if max(counts_bn.values()) / len(words_bn) > 0.2:
+            return True
     prose = re.sub(r"\\\\[(\\\\[].*?\\\\[)\\\\]]", " ", text, flags=re.S)
     prose = re.sub(r"\\\\[a-zA-Z]+", " ", prose)
     if re.search(r"(\\\\\\s+){5,}", text):
@@ -226,6 +235,7 @@ def translate_texts(texts):
         results = translator.translate_batch(
             tokens, target_prefix=[["ben_Beng"]] * len(texts),
             max_batch_size=batch_size, beam_size=beam, max_decoding_length=max_new_tokens,
+            repetition_penalty=1.15, no_repeat_ngram_size=6,
         )
         outs = [tokenizer.decode(tokenizer.convert_tokens_to_ids(r.hypotheses[0]), skip_special_tokens=True)
                 for r in results]
@@ -233,7 +243,8 @@ def translate_texts(texts):
     max_len = 768 if is_nllb else 512
     inputs = tokenizer(texts, return_tensors="pt", padding=True, truncation=True, max_length=max_len)
     inputs = {k: v.to(device) for k, v in inputs.items()}
-    gen_kwargs = dict(max_new_tokens=max_new_tokens, num_beams=beam)
+    gen_kwargs = dict(max_new_tokens=max_new_tokens, num_beams=beam,
+                      repetition_penalty=1.15, no_repeat_ngram_size=6)
     if is_nllb:
         gen_kwargs["forced_bos_token_id"] = forced_bos
     with torch.no_grad():
