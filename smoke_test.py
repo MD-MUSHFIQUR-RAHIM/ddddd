@@ -178,10 +178,17 @@ else:
     forced_bos = tokenizer.convert_tokens_to_ids("ben_Beng") if is_nllb else None
 
 done = set()
+skip = set()
 try:
     for line in open(out_path, encoding="utf-8"):
         if line.strip():
             done.add(json.loads(line)["id"])
+except FileNotFoundError:
+    pass
+try:
+    for line in open(out_path + ".skip", encoding="utf-8"):
+        if line.strip():
+            skip.add(line.strip())
 except FileNotFoundError:
     pass
 
@@ -189,7 +196,7 @@ examples = []
 for line in open(raw_path, encoding="utf-8"):
     if line.strip():
         ex = json.loads(line)
-        if ex["id"] not in done:
+        if ex["id"] not in done and ex["id"] not in skip:
             examples.append(ex)
 print(f"{len(examples)} examples to translate", flush=True)
 
@@ -236,7 +243,7 @@ def translate_texts(texts):
 written = filtered = 0
 gen_tokens = 0
 start = time.time()
-with open(out_path, "a", encoding="utf-8") as out_f:
+with open(out_path, "a", encoding="utf-8") as out_f, open(out_path + ".skip", "a", encoding="utf-8") as skip_f:
     for i in range(0, len(examples), batch_size):
         chunk = examples[i:i + batch_size]
         texts = [f"{ex['question']}\\n\\n{ex['answer']}" for ex in chunk]
@@ -245,6 +252,7 @@ with open(out_path, "a", encoding="utf-8") as out_f:
         for ex, translated in zip(chunk, decoded):
             if looks_broken(translated):
                 filtered += 1
+                skip_f.write(ex["id"] + "\\n")
                 continue
             out_f.write(json.dumps({
                 "id": ex["id"], "subject": ex["subject"], "source": ex["source"],
