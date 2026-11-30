@@ -168,12 +168,36 @@ def make_translator(args):
         device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
         if device == "cpu" and args.batch_size > 4:
             args.batch_size = 4
-        compute_type = "int8_float16" if device == "cuda" else "int8"
         inter_threads = os.cpu_count() or 4 if device == "cpu" else 1
-        print(f"translation device: {device} (ctranslate2 {ctranslate2.__version__}, {compute_type})", flush=True)
-        translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
-                                            inter_threads=inter_threads)
         tokenizer = AutoTokenizer.from_pretrained("facebook/nllb-200-distilled-600M", src_lang="eng_Latn")
+
+        def _warmup(translator):
+            tokens = [tokenizer.convert_ids_to_tokens(tokenizer.encode("The sun shines brightly."))]
+            translator.translate_batch(tokens, target_prefix=[["ben_Beng"]], max_decoding_length=8, beam_size=1)
+
+        compute_type = "int8_float16" if device == "cuda" else "int8"
+        try:
+            translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                                inter_threads=inter_threads)
+            _warmup(translator)
+            print(f"translation device: {device} (ctranslate2 {ctranslate2.__version__}, {compute_type})", flush=True)
+        except Exception as e:
+            print(f"{compute_type} failed ({str(e)[:150]}) — float16 দিয়ে চেষ্টা", flush=True)
+            try:
+                compute_type = "float16" if device == "cuda" else "float32"
+                translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                                    inter_threads=inter_threads)
+                _warmup(translator)
+                print(f"translation device: {device} ({compute_type})", flush=True)
+            except Exception as e2:
+                print(f"GPU translation failed ({str(e2)[:150]}) — CPU int8-এ চলছে", flush=True)
+                device = "cpu"
+                args.batch_size = min(args.batch_size, 8)
+                compute_type = "int8"
+                translator = ctranslate2.Translator(model_dir, device="cpu", compute_type="int8",
+                                                    inter_threads=os.cpu_count() or 4)
+                _warmup(translator)
+                print(f"translation device: cpu (int8)", flush=True)
 
         def translate_ct2(texts):
             tokens = [tokenizer.convert_ids_to_tokens(tokenizer.encode(t)) for t in texts]

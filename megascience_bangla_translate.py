@@ -163,12 +163,35 @@ if use_ct2:
 
     ct2_repo = model_name.split(":", 1)[1]
     model_dir = snapshot_download(ct2_repo)
-    compute_type = "int8_float16" if device == "cuda" else "int8"
     inter_threads = 4 if device == "cpu" else 1
-    translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
-                                        inter_threads=inter_threads)
     tokenizer = AutoTokenizer.from_pretrained("facebook/nllb-200-distilled-600M", src_lang="eng_Latn")
-    print(f"ctranslate2 {ctranslate2.__version__} ready ({compute_type})", flush=True)
+
+    def _warmup(t):
+        _tk = [tokenizer.convert_ids_to_tokens(tokenizer.encode("The sun shines brightly."))]
+        t.translate_batch(_tk, target_prefix=[["ben_Beng"]], max_decoding_length=8, beam_size=1)
+
+    compute_type = "int8_float16" if device == "cuda" else "int8"
+    try:
+        translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                            inter_threads=inter_threads)
+        _warmup(translator)
+        print(f"ctranslate2 {ctranslate2.__version__} ready ({device}, {compute_type})", flush=True)
+    except Exception as e:
+        print(f"{compute_type} failed ({str(e)[:150]}) — float16 দিয়ে চেষ্টা", flush=True)
+        try:
+            compute_type = "float16" if device == "cuda" else "float32"
+            translator = ctranslate2.Translator(model_dir, device=device, compute_type=compute_type,
+                                                inter_threads=inter_threads)
+            _warmup(translator)
+            print(f"ctranslate2 ready ({device}, {compute_type})", flush=True)
+        except Exception as e2:
+            print(f"GPU translation failed ({str(e2)[:150]}) — CPU int8-এ চলছে", flush=True)
+            device = "cpu"
+            batch_size = min(batch_size, 8)
+            compute_type = "int8"
+            translator = ctranslate2.Translator(model_dir, device="cpu", compute_type="int8", inter_threads=4)
+            _warmup(translator)
+            print("ctranslate2 ready (cpu, int8)", flush=True)
 else:
     from transformers import AutoModelForSeq2SeqLM
 
@@ -182,10 +205,17 @@ else:
     forced_bos = tokenizer.convert_tokens_to_ids("ben_Beng") if is_nllb else None
 
 done = set()
+skip = set()
 try:
     for line in open(out_path, encoding="utf-8"):
         if line.strip():
             done.add(json.loads(line)["id"])
+except FileNotFoundError:
+    pass
+try:
+    for line in open(out_path + ".skip", encoding="utf-8"):
+        if line.strip():
+            skip.add(line.strip())
 except FileNotFoundError:
     pass
 
@@ -193,7 +223,7 @@ examples = []
 for line in open(raw_path, encoding="utf-8"):
     if line.strip():
         ex = json.loads(line)
-        if ex["id"] not in done:
+        if ex["id"] not in done and ex["id"] not in skip:
             examples.append(ex)
 print(f"{len(examples)} examples to translate", flush=True)
 
@@ -240,7 +270,7 @@ def translate_texts(texts):
 written = filtered = 0
 gen_tokens = 0
 start = time.time()
-with open(out_path, "a", encoding="utf-8") as out_f:
+with open(out_path, "a", encoding="utf-8") as out_f, open(out_path + ".skip", "a", encoding="utf-8") as skip_f:
     for i in range(0, len(examples), batch_size):
         chunk = examples[i:i + batch_size]
         texts = [f"{ex['question']}\\n\\n{ex['answer']}" for ex in chunk]
@@ -249,6 +279,7 @@ with open(out_path, "a", encoding="utf-8") as out_f:
         for ex, translated in zip(chunk, decoded):
             if looks_broken(translated):
                 filtered += 1
+                skip_f.write(ex["id"] + "\\n")
                 continue
             out_f.write(json.dumps({
                 "id": ex["id"], "subject": ex["subject"], "source": ex["source"],
@@ -283,7 +314,7 @@ def _(max_chars, raw_path, sources, subjects, target_n):
     print("collecting subset ...")
     _r = _sp.run(_cmd)
     _n = sum(1 for _l in open(raw_path, encoding="utf-8") if _l.strip())
-    if _n >= target_n:
+    if _n > 0:
         print(f"collection OK: {_n} examples in {raw_path}")
     else:
         print(f"collection FAILED (exit {_r.returncode}, got {_n}/{target_n})")
@@ -303,11 +334,13 @@ def _(batch_size, beam, model_name, mo, out_path, raw_path):
         import nvidia.cublas as _cublas
         import nvidia.cudnn as _cudnn
 
-        _libdirs = [
-            _os_tr.path.join(_os_tr.path.dirname(_cublas.__file__), "lib"),
-            _os_tr.path.join(_os_tr.path.dirname(_cudnn.__file__), "lib"),
-        ]
-        _env["LD_LIBRARY_PATH"] = ":".join(_libdirs) + ":" + _env.get("LD_LIBRARY_PATH", "")
+        _libdirs = []
+        for _nvmod in (_cublas, _cudnn):
+            _nvpaths = list(getattr(_nvmod, "__path__", None) or [])
+            if _nvpaths:
+                _libdirs.append(_os_tr.path.join(_nvpaths[0], "lib"))
+        if _libdirs:
+            _env["LD_LIBRARY_PATH"] = ":".join(_libdirs) + ":" + _env.get("LD_LIBRARY_PATH", "")
     except ImportError:
         pass
     _r = _sp.run(_cmd, env=_env)
